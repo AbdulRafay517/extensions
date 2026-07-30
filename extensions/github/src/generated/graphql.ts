@@ -41383,7 +41383,11 @@ export const MyLatestRepositoriesDocument = gql`
     $orderByDirection: OrderDirection!
   ) {
     viewer {
-      repositories(first: $numberOfItems, orderBy: { field: $orderByField, direction: $orderByDirection }) {
+      repositories(
+        first: $numberOfItems
+        orderBy: { field: $orderByField, direction: $orderByDirection }
+        ownerAffiliations: [OWNER, COLLABORATOR, ORGANIZATION_MEMBER]
+      ) {
         nodes {
           ...ExtendedRepositoryFields
         }

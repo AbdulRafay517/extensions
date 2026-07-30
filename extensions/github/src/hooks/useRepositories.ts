@@ -1,41 +1,24 @@
 import { useCachedPromise } from "@raycast/utils";
 
 import { getGitHubClient } from "../api/githubClient";
-import { ExtendedRepositoryFieldsFragment } from "../generated/graphql";
-
-import { useViewer } from "./useViewer";
+import { ExtendedRepositoryFieldsFragment, OrderDirection, RepositoryOrderField } from "../generated/graphql";
 
 export function useMyRepositories() {
   const { github } = getGitHubClient();
-  const viewer = useViewer();
 
-  const ownerQueries = [
-    "user:@me",
-    ...(viewer?.organizations?.nodes?.flatMap((org) => (org?.login ? [`org:${org.login}`] : [])) ?? []),
-  ];
-  const ownerQueryKey = ownerQueries.join(" ");
+  // `viewer.repositories` already spans every repository the viewer can reach — owned, collaborator
+  // and organization-member — so it replaces the previous per-owner search fan-out, which missed
+  // anything outside `user:@me` and the viewer's own organizations.
+  return useCachedPromise(async () => {
+    const result = await github.myLatestRepositories({
+      numberOfItems: 100,
+      orderByField: RepositoryOrderField.UpdatedAt,
+      orderByDirection: OrderDirection.Desc,
+    });
 
-  return useCachedPromise(
-    async (ownerQueryKey) => {
-      const results = await Promise.allSettled(
-        ownerQueryKey.split(" ").map((ownerQuery: string) =>
-          github.searchRepositories({
-            query: `${ownerQuery} archived:false sort:updated-desc`,
-            numberOfItems: 100,
-          }),
-        ),
-      );
-
-      const repositories = results.flatMap((result) =>
-        result.status === "fulfilled" ? (result.value.search.nodes as ExtendedRepositoryFieldsFragment[]) : [],
-      );
-
-      return [...new Map(repositories.map((repository) => [repository.id, repository])).values()].sort(
-        (left, right) => new Date(right.updatedAt).getTime() - new Date(left.updatedAt).getTime(),
-      );
-    },
-    [ownerQueryKey],
-  );
+    const repositories = (result.viewer.repositories.nodes ?? []) as ExtendedRepositoryFieldsFragment[];
+    return repositories.filter((repository) => !repository.isArchived);
+  }, []);
 }
 
 export function useReleases(repository: ExtendedRepositoryFieldsFragment) {
